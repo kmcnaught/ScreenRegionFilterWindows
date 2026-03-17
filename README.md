@@ -26,7 +26,7 @@ These keys are active once a region has been selected. The window must have focu
 
 These can be combined - for example, inversion + 60% brightness, grayscale + inversion, or 80% brightness + warm 2.
 
-**Colour tint (v1.0.6a):** the warm levels shift the white point towards a paper-like, less blue white (similar to Windows Night light, but only inside the filter region) while colours stay recognisable. Sepia gives a brown/beige look; note that it makes red, green and orange status colours harder to tell apart. Brightness step, minimum brightness, tint key and the warm levels (`WarmTint1`-`WarmTint3` as R,G,B multipliers) are configurable in `shortcuts.txt`.
+**Colour tint (v1.0.7):** the warm levels shift the white point towards a paper-like, less blue white (similar to Windows Night light, but only inside the filter region) while colours stay recognisable. Sepia gives a brown/beige look; note that it makes red, green and orange status colours harder to tell apart. Brightness step, minimum brightness, tint key and the warm levels (`WarmTint1`-`WarmTint3` as R,G,B multipliers) are configurable in `shortcuts.txt`.
 
 ### Pinning (click-through mode)
 
@@ -59,7 +59,7 @@ Presets store the region position, size, and all filter settings (inversion, gra
 
 Presets are stored in `saved_rects.txt` and shortcuts in `shortcuts.txt`. Multiple running instances share the same preset file.
 
-**Settings location (v1.0.6a, portable):** both files are stored **next to the executable**, regardless of how the app is launched (shortcut, AHK macro, autostart, etc.). If that folder is not writable (for example under Program Files), `%LOCALAPPDATA%\ScreenRegionFilter` is used instead. Settings files found in the working directory (the behaviour of earlier versions) are copied over automatically on first start. Presets saved by earlier versions keep working, and presets saved by v1.0.6a remain readable by earlier versions.
+**Settings location (v1.0.7, portable):** both files are stored **next to the executable**, regardless of how the app is launched (shortcut, AHK macro, autostart, etc.). If that folder is not writable (for example under Program Files), `%LOCALAPPDATA%\ScreenRegionFilter` is used instead. Settings files found in the working directory (the behaviour of earlier versions) are copied over automatically on first start. Presets saved by earlier versions keep working, and presets saved by v1.0.7 remain readable by earlier versions.
 
 ### Multiple instances
 
@@ -80,3 +80,24 @@ CycleWhiteLevelKey=W
 GlobalHotkeyKey=P
 GlobalHotkeyModifiers=CTRL+SHIFT   # combine with +, e.g. CTRL+ALT
 ```
+
+## Development
+
+Open `cpp/MagnifierSample.sln` in Visual Studio 2022. Build and run from there — the debugger works normally. The executable lands in `cpp/x64/Debug/ScreenFilterWindow.exe`.
+
+Requirements:
+- Visual Studio 2022 with the C++ desktop workload
+- Windows 10 SDK (build 17763 or later)
+
+
+## Releasing
+
+Releases are built and published automatically by GitHub Actions when a semver tag is pushed. Use the included script to tag and push:
+
+```bash
+./release.sh          # bump patch version (e.g. v1.0.4 → v1.0.5)
+./release.sh minor    # bump minor version
+./release.sh major    # bump major version
+```
+
+The script checks that the working copy is clean, shows you the new version, asks for confirmation, then creates an annotated tag and pushes it. The Actions workflow builds the Release binary and publishes a GitHub Release with the executable attached.
