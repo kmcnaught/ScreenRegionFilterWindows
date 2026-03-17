@@ -59,5 +59,9 @@ fi
 git tag -a "$NEXT" -m "Release $NEXT"
 echo "Tag $NEXT created."
 
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+git push origin "$BRANCH"
+echo "Branch $BRANCH pushed."
+
 git push origin "$NEXT"
 echo "Tag $NEXT pushed. GitHub Actions release workflow should now fire."
