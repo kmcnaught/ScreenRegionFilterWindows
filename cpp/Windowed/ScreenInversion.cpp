@@ -68,6 +68,13 @@ struct ShortcutConfig {
     UINT toggleInvertKey = 'I';
     UINT toggleGrayscaleKey = 'C';
     UINT cycleWhiteLevelKey = 'W';
+    UINT cycleTintKey = 'T';
+    int brightnessStep = 10;             // Brightness step in percent for the W key
+    int minBrightness = 40;              // Lowest brightness before wrapping back to 100%
+    // Warm tint levels as R,G,B channel multipliers (1-3). Lower blue = warmer white point.
+    float warmTint[3][3] = { { 1.00f, 0.95f, 0.85f },
+                             { 1.00f, 0.90f, 0.72f },
+                             { 1.00f, 0.84f, 0.58f } };
     UINT escapeKey = VK_ESCAPE;
     UINT globalHotkeyModifiers = MOD_CONTROL | MOD_SHIFT;
     UINT globalHotkeyKey = 'P';
@@ -76,16 +83,16 @@ struct ShortcutConfig {
     COLORREF pinnedBorderColor = RGB(80, 80, 80); // Colour of the pinned frame
 
     // File path for config
-    static const char* CONFIG_FILE;
+    static const wchar_t* CONFIG_FILE;
 };
 
-const char* ShortcutConfig::CONFIG_FILE = "shortcuts.txt";
+const wchar_t* ShortcutConfig::CONFIG_FILE = L"shortcuts.txt";
 
 
 // Global variables and strings.
 HINSTANCE           hInst;
 const TCHAR         WindowClassName[] = TEXT("ScreenFilterWindow");
-const TCHAR         WindowTitle[] = TEXT("Screen Filter - Click two points to select area (0=cycle saved, 1-9=load saved, Ctrl+N=new window)");
+const TCHAR         WindowTitle[] = TEXT("Screen Filter v1.0.6a - Click two points to select area (0=cycle saved, 1-9=load saved, Ctrl+N=new window)");
 const UINT          timerInterval = 16; // close to the refresh rate @60hz
 HWND                hwndMag;
 HWND                hwndHost;
@@ -102,7 +109,9 @@ RECT                selectedRect;
 // Color effect state variables
 BOOL                inversionEnabled = FALSE;
 BOOL                grayscaleEnabled = FALSE;
-int                 grayLevel = 0; // 0-3, representing 4 levels: 100%, 80%, 60%, 40%
+int                 brightnessPercent = 100; // 10-100%, cycled with the W key
+int                 tintLevel = 0;           // 0=off, 1-3=warm, 4=sepia, cycled with the T key
+const TCHAR*        TintNames[NUM_TINT_LEVELS] = { TEXT("Off"), TEXT("Warm 1"), TEXT("Warm 2"), TEXT("Warm 3"), TEXT("Sepia") };
 BOOL                colorEffectsApplied = FALSE;
 BOOL                isPinned = FALSE; // Toggle for click-through behavior
 HWND                previousForegroundWindow = NULL; // Track previous focus for unpinning
@@ -153,6 +162,8 @@ void                ApplyColorEffects();
 void                CalculateColorMatrix(MAGCOLOREFFECT* matrix);
 void                LoadShortcutConfig();
 void                SaveDefaultShortcutConfig();
+void                AppendNewConfigSettings();
+bool                ParseFloatTriplet(const std::string& text, float out[3]);
 void                ApplyDarkModeToWindow(HWND hwnd);
 void                LoadSavedRectangles();
 void                SaveSavedRectangles();
@@ -306,7 +317,8 @@ void LoadRectangle(int slot)
     const SavedRectEntry& entry = savedRects.GetEntry(slot);
     inversionEnabled = entry.inversionEnabled;
     grayscaleEnabled = entry.grayscaleEnabled;
-    grayLevel = entry.grayLevel;
+    brightnessPercent = entry.brightness;
+    tintLevel = entry.tintLevel;
 
     ApplyLoadedRectangle(entry.rect);
 }
@@ -338,7 +350,8 @@ void CycleToNextSavedRectangle()
         const SavedRectEntry& entry = savedRects.GetEntry(currentCycleSlot);
         inversionEnabled = entry.inversionEnabled;
         grayscaleEnabled = entry.grayscaleEnabled;
-        grayLevel = entry.grayLevel;
+        brightnessPercent = entry.brightness;
+        tintLevel = entry.tintLevel;
 
         ApplyLoadedRectangle(entry.rect);
 
@@ -387,7 +400,9 @@ void SaveCurrentRectangle(int slot)
     entry.rect = currentRect;
     entry.inversionEnabled = inversionEnabled;
     entry.grayscaleEnabled = grayscaleEnabled;
-    entry.grayLevel = grayLevel;
+    entry.grayLevel = BrightnessToLegacyLevel(brightnessPercent);
+    entry.brightness = brightnessPercent;
+    entry.tintLevel = tintLevel;
     entry.isValid = true;
 
     // Save the entry
@@ -444,8 +459,8 @@ void ApplyLoadedRectangle(const RECT& rect)
     // Update title to show that a rectangle was loaded
     TCHAR instructionText[256];
     _stprintf_s(instructionText, 256,
-        TEXT("Screen Filter - Area Loaded (%c=Invert, %c=Grayscale, %c=White Level, Ctrl+1-9=Save)"),
-        shortcuts.toggleInvertKey, shortcuts.toggleGrayscaleKey, shortcuts.cycleWhiteLevelKey);
+        TEXT("Screen Filter - Area Loaded (%c=Invert, %c=Grayscale, %c=Brightness, %c=Tint, Ctrl+1-9=Save)"),
+        shortcuts.toggleInvertKey, shortcuts.toggleGrayscaleKey, shortcuts.cycleWhiteLevelKey, shortcuts.cycleTintKey);
     SetWindowText(hwndHost, instructionText);
 }
 
@@ -456,7 +471,7 @@ void ApplyLoadedRectangle(const RECT& rect)
 //
 void LoadShortcutConfig()
 {
-    std::ifstream configFile(ShortcutConfig::CONFIG_FILE);
+    std::ifstream configFile(GetSettingsFilePath(ShortcutConfig::CONFIG_FILE).c_str());
 
     if (!configFile.is_open())
     {
@@ -504,6 +519,37 @@ void LoadShortcutConfig()
     if (configMap.find("GlobalHotkeyKey") != configMap.end())
         shortcuts.globalHotkeyKey = configMap["GlobalHotkeyKey"][0];
 
+    if (configMap.find("CycleTintKey") != configMap.end() && !configMap["CycleTintKey"].empty())
+        shortcuts.cycleTintKey = configMap["CycleTintKey"][0];
+
+    if (configMap.find("BrightnessStep") != configMap.end())
+    {
+        shortcuts.brightnessStep = atoi(configMap["BrightnessStep"].c_str());
+        shortcuts.brightnessStep = max(5, min(30, shortcuts.brightnessStep));
+    }
+
+    if (configMap.find("MinBrightness") != configMap.end())
+    {
+        shortcuts.minBrightness = atoi(configMap["MinBrightness"].c_str());
+        shortcuts.minBrightness = max(10, min(90, shortcuts.minBrightness));
+    }
+
+    {
+        const char* warmKeys[3] = { "WarmTint1", "WarmTint2", "WarmTint3" };
+        for (int i = 0; i < 3; i++)
+        {
+            if (configMap.find(warmKeys[i]) != configMap.end())
+            {
+                float values[3];
+                if (ParseFloatTriplet(configMap[warmKeys[i]], values))
+                {
+                    for (int c = 0; c < 3; c++)
+                        shortcuts.warmTint[i][c] = values[c];
+                }
+            }
+        }
+    }
+
     // Parse modifier keys
     if (configMap.find("GlobalHotkeyModifiers") != configMap.end())
     {
@@ -550,6 +596,60 @@ void LoadShortcutConfig()
     }
 
     configFile.close();
+
+    // Settings files created by older versions do not contain the v1.0.6a options yet
+    if (configMap.find("CycleTintKey") == configMap.end())
+        AppendNewConfigSettings();
+}
+
+//
+// FUNCTION: ParseFloatTriplet()
+//
+// PURPOSE: Parses "R,G,B" with values between 0.0 and 1.0 (e.g. "1.00,0.90,0.72").
+//
+bool ParseFloatTriplet(const std::string& text, float out[3])
+{
+    const char* p = text.c_str();
+    for (int i = 0; i < 3; i++)
+    {
+        char* end = NULL;
+        double value = strtod(p, &end);
+        if (end == p || value < 0.0 || value > 1.0)
+            return false;
+        out[i] = static_cast<float>(value);
+        if (i < 2)
+        {
+            if (*end != ',')
+                return false;
+            p = end + 1;
+        }
+    }
+    return true;
+}
+
+//
+// FUNCTION: AppendNewConfigSettings()
+//
+// PURPOSE: Adds the options introduced in v1.0.6a to an existing shortcuts.txt.
+//
+void AppendNewConfigSettings()
+{
+    std::ofstream configFile(GetSettingsFilePath(ShortcutConfig::CONFIG_FILE).c_str(), std::ios::app);
+    if (!configFile.is_open())
+        return;
+
+    configFile << "\n# --- Added by v1.0.6a ---\n";
+    configFile << "# Cycle colour tint: off -> warm 1 -> warm 2 -> warm 3 -> sepia -> off\n";
+    configFile << "CycleTintKey=T\n";
+    configFile << "# Brightness step in percent for the brightness key (5-30, default: 10)\n";
+    configFile << "BrightnessStep=10\n";
+    configFile << "# Lowest brightness before wrapping back to 100% (10-90, default: 40)\n";
+    configFile << "MinBrightness=40\n";
+    configFile << "# Warm tint levels as R,G,B multipliers (0.0-1.0). Lower blue = warmer\n";
+    configFile << "WarmTint1=1.00,0.95,0.85\n";
+    configFile << "WarmTint2=1.00,0.90,0.72\n";
+    configFile << "WarmTint3=1.00,0.84,0.58\n";
+    configFile.close();
 }
 
 //
@@ -559,7 +659,7 @@ void LoadShortcutConfig()
 //
 void SaveDefaultShortcutConfig()
 {
-    std::ofstream configFile(ShortcutConfig::CONFIG_FILE);
+    std::ofstream configFile(GetSettingsFilePath(ShortcutConfig::CONFIG_FILE).c_str());
 
     if (!configFile.is_open())
         return;
@@ -576,6 +676,19 @@ void SaveDefaultShortcutConfig()
 
     configFile << "# Cycle through white/brightness levels\n";
     configFile << "CycleWhiteLevelKey=W\n\n";
+
+    configFile << "# Cycle colour tint: off -> warm 1 -> warm 2 -> warm 3 -> sepia -> off\n";
+    configFile << "CycleTintKey=T\n\n";
+
+    configFile << "# Brightness step in percent for the brightness key (5-30, default: 10)\n";
+    configFile << "BrightnessStep=10\n";
+    configFile << "# Lowest brightness before wrapping back to 100% (10-90, default: 40)\n";
+    configFile << "MinBrightness=40\n\n";
+
+    configFile << "# Warm tint levels as R,G,B multipliers (0.0-1.0). Lower blue = warmer\n";
+    configFile << "WarmTint1=1.00,0.95,0.85\n";
+    configFile << "WarmTint2=1.00,0.90,0.72\n";
+    configFile << "WarmTint3=1.00,0.84,0.58\n\n";
 
     configFile << "# Global hotkey to toggle pin/click-through mode\n";
     configFile << "GlobalHotkeyKey=P\n";
@@ -752,7 +865,14 @@ LRESULT CALLBACK HostWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
             }
             else if (wParam == shortcuts.cycleWhiteLevelKey)
             {
-                grayLevel = (grayLevel + 1) % 4;
+                brightnessPercent -= shortcuts.brightnessStep;
+                if (brightnessPercent < shortcuts.minBrightness)
+                    brightnessPercent = 100;
+                ApplyColorEffects();
+            }
+            else if (wParam == shortcuts.cycleTintKey)
+            {
+                tintLevel = (tintLevel + 1) % NUM_TINT_LEVELS;
                 ApplyColorEffects();
             }
         }
@@ -1012,8 +1132,8 @@ void HandleRectangleSelection(POINT clickPoint)
         // Create shortcut instruction text with current key bindings
         TCHAR instructionText[256];
         _stprintf_s(instructionText, 256,
-            TEXT("Screen Filter - Area Selected (%c=Invert, %c=Grayscale, %c=White Level, Ctrl+1-9=Save)"),
-            shortcuts.toggleInvertKey, shortcuts.toggleGrayscaleKey, shortcuts.cycleWhiteLevelKey);
+            TEXT("Screen Filter - Area Selected (%c=Invert, %c=Grayscale, %c=Brightness, %c=Tint, Ctrl+1-9=Save)"),
+            shortcuts.toggleInvertKey, shortcuts.toggleGrayscaleKey, shortcuts.cycleWhiteLevelKey, shortcuts.cycleTintKey);
         SetWindowText(hwndHost, instructionText);
         break;
     }
@@ -1083,12 +1203,34 @@ void ResizeToSelectedRectangle()
 //
 // PURPOSE: Calculates the color transformation matrix based on current settings.
 //
+//
+// FUNCTION: MultiplyColorMatrix()
+//
+// PURPOSE: matrix = matrix x step. The Magnification API uses row vectors
+//          (output = input x matrix), so this appends "step" as the next stage.
+//
+static void MultiplyColorMatrix(MAGCOLOREFFECT* matrix, const float step[5][5])
+{
+    float result[5][5];
+    for (int row = 0; row < 5; row++)
+    {
+        for (int col = 0; col < 5; col++)
+        {
+            float sum = 0.0f;
+            for (int k = 0; k < 5; k++)
+                sum += matrix->transform[row][k] * step[k][col];
+            result[row][col] = sum;
+        }
+    }
+    memcpy(matrix->transform, result, sizeof(result));
+}
+
 void CalculateColorMatrix(MAGCOLOREFFECT* matrix)
 {
     // Initialize identity matrix
     memset(matrix, 0, sizeof(MAGCOLOREFFECT));
     matrix->transform[0][0] = 1.0f; // Red
-    matrix->transform[1][1] = 1.0f; // Green  
+    matrix->transform[1][1] = 1.0f; // Green
     matrix->transform[2][2] = 1.0f; // Blue
     matrix->transform[3][3] = 1.0f; // Alpha
     matrix->transform[4][4] = 1.0f; // Translation
@@ -1121,24 +1263,46 @@ void CalculateColorMatrix(MAGCOLOREFFECT* matrix)
         matrix->transform[4][2] = 1.0f; // Blue offset
     }
 
-    // Apply gray level scaling (brightness reduction)
-    float grayLevels[] = { 1.0f, 0.8f, 0.6f, 0.4f }; // 100%, 80%, 60%, 40%
-    float scale = grayLevels[grayLevel];
-
-    if (scale != 1.0f)
+    // Apply colour tint (warm white point or sepia)
+    if (tintLevel > 0 && tintLevel < NUM_TINT_LEVELS)
     {
-        // Scale RGB channels
-        matrix->transform[0][0] *= scale; matrix->transform[0][1] *= scale; matrix->transform[0][2] *= scale;
-        matrix->transform[1][0] *= scale; matrix->transform[1][1] *= scale; matrix->transform[1][2] *= scale;
-        matrix->transform[2][0] *= scale; matrix->transform[2][1] *= scale; matrix->transform[2][2] *= scale;
+        float tint[5][5] = {};
+        tint[3][3] = 1.0f;
+        tint[4][4] = 1.0f;
 
-        // Scale translation components if inversion is enabled
-        if (inversionEnabled)
+        if (tintLevel <= 3)
         {
-            matrix->transform[4][0] *= scale;
-            matrix->transform[4][1] *= scale;
-            matrix->transform[4][2] *= scale;
+            // Warm: scale the output channels (mainly less blue, slightly less green)
+            const float* warm = shortcuts.warmTint[tintLevel - 1];
+            tint[0][0] = warm[0];
+            tint[1][1] = warm[1];
+            tint[2][2] = warm[2];
         }
+        else
+        {
+            // Sepia (standard sepia coefficients), normalised so white does not clip:
+            // white becomes approximately RGB(255, 227, 177).
+            const float n = 1.0f / 1.351f;
+            // Row = input channel, column = output channel
+            tint[0][0] = 0.393f * n; tint[0][1] = 0.349f * n; tint[0][2] = 0.272f * n;
+            tint[1][0] = 0.769f * n; tint[1][1] = 0.686f * n; tint[1][2] = 0.534f * n;
+            tint[2][0] = 0.189f * n; tint[2][1] = 0.168f * n; tint[2][2] = 0.131f * n;
+        }
+        MultiplyColorMatrix(matrix, tint);
+    }
+
+    // Apply brightness reduction
+    int brightness = max(10, min(100, brightnessPercent));
+    if (brightness != 100)
+    {
+        const float scale = static_cast<float>(brightness) / 100.0f;
+        float dim[5][5] = {};
+        dim[0][0] = scale;
+        dim[1][1] = scale;
+        dim[2][2] = scale;
+        dim[3][3] = 1.0f;
+        dim[4][4] = 1.0f;
+        MultiplyColorMatrix(matrix, dim);
     }
 }
 
@@ -1185,12 +1349,13 @@ void ApplyColorEffects()
         else
         {
             // When not pinned, show normal color/inversion status
-            float grayLevels[] = { 1.0f, 0.8f, 0.6f, 0.4f };
-            _stprintf_s(titleText, 256, TEXT("Filter - %s%s Gray:%.0f%% (%c=Invert, %c=Colour, %c=White level, Ctrl+1-9=Save)"),
+            const int tintIndex = (tintLevel >= 0 && tintLevel < NUM_TINT_LEVELS) ? tintLevel : 0;
+            _stprintf_s(titleText, 256, TEXT("Filter - %s%s Brightness:%d%% Tint:%s (%c=Invert, %c=Colour, %c=Brightness, %c=Tint, Ctrl+1-9=Save)"),
                 inversionEnabled ? TEXT("Inverted ") : TEXT(""),
                 grayscaleEnabled ? TEXT("Grayscale ") : TEXT("Color "),
-                grayLevels[grayLevel] * 100.0f,
-                shortcuts.toggleInvertKey, shortcuts.toggleGrayscaleKey, shortcuts.cycleWhiteLevelKey);
+                brightnessPercent,
+                TintNames[tintIndex],
+                shortcuts.toggleInvertKey, shortcuts.toggleGrayscaleKey, shortcuts.cycleWhiteLevelKey, shortcuts.cycleTintKey);
         }
 
         SetWindowText(hwndHost, titleText);
