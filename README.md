@@ -3,7 +3,7 @@ Screen region filter
 
 A small portable utility for applying colour filters to a specific region of your screen, based on the [Windows Magnification Sample program](github.com/microsoft/Windows-classic-samples/tree/main/Samples/Magnification).
 
-Define a rectangle with two mouse clicks, then toggle inversion, grayscale, and brightness using keyboard controls. 
+Define a rectangle with two mouse clicks, then toggle inversion, grayscale, brightness and colour tint using keyboard controls. 
 
 Save up to 10 regions with their settings and recall them instantly with a numbered shortcut. Useful if you work in dark mode but regularly encounter bright content you can't control: shared screens in video calls, legacy apps, PDFs, e-learning platforms. This is a portable app - just run the executable. Shortcuts are configurable via a plain text file.
 
@@ -21,9 +21,12 @@ These keys are active once a region has been selected. The window must have focu
 |-----|--------|
 | `I` | Toggle inversion on/off |
 | `C` | Toggle colour/grayscale |
-| `W` | Cycle brightness level: 100% → 80% → 60% → 40% → 100% |
+| `W` | Cycle brightness: 100% → 90% → 80% → 70% → 60% → 50% → 40% → 100% |
+| `T` | Cycle colour tint: off → warm 1 → warm 2 → warm 3 → sepia → off |
 
-These can be combined - for example, inversion + 60% brightness, or grayscale + inversion. 
+These can be combined - for example, inversion + 60% brightness, grayscale + inversion, or 80% brightness + warm 2.
+
+**Colour tint (v1.0.6a):** the warm levels shift the white point towards a paper-like, less blue white (similar to Windows Night light, but only inside the filter region) while colours stay recognisable. Sepia gives a brown/beige look; note that it makes red, green and orange status colours harder to tell apart. Brightness step, minimum brightness, tint key and the warm levels (`WarmTint1`-`WarmTint3` as R,G,B multipliers) are configurable in `shortcuts.txt`.
 
 ### Pinning (click-through mode)
 
@@ -46,7 +49,7 @@ When unpinned, the normal title bar returns at the new position/size. Frame thic
 
 ### Saving and loading presets
 
-Presets store the region position, size, and all filter settings (inversion, grayscale, brightness level).
+Presets store the region position, size, and all filter settings (inversion, grayscale, brightness, tint).
 
 | Key | Action |
 |-----|--------|
@@ -54,7 +57,9 @@ Presets store the region position, size, and all filter settings (inversion, gra
 | `1` – `9` | Load preset from slot 1–9 (after launching the EXE) |
 | `0` | Cycle through all saved presets in order |
 
-Any preset rectangle settings persist between settings in `saved_rects.txt` which is written to the **working directory** at the time the app is launched - this may differ from the directory the executable lives in, depending how you invoke it (shortcut, AHK macro, etc). Multiple running instances share the same preset file.
+Presets are stored in `saved_rects.txt` and shortcuts in `shortcuts.txt`. Multiple running instances share the same preset file.
+
+**Settings location (v1.0.6a, portable):** both files are stored **next to the executable**, regardless of how the app is launched (shortcut, AHK macro, autostart, etc.). If that folder is not writable (for example under Program Files), `%LOCALAPPDATA%\ScreenRegionFilter` is used instead. Settings files found in the working directory (the behaviour of earlier versions) are copied over automatically on first start. Presets saved by earlier versions keep working, and presets saved by v1.0.6a remain readable by earlier versions.
 
 ### Multiple instances
 
