@@ -98,7 +98,7 @@ const wchar_t* ShortcutConfig::CONFIG_FILE = L"shortcuts.txt";
 // Global variables and strings.
 HINSTANCE           hInst;
 const TCHAR         WindowClassName[] = TEXT("ScreenFilterWindow");
-const TCHAR         WindowTitle[] = TEXT("Screen Filter v1.0.6a - Click two points to select area (0=cycle saved, 1-9=load saved, Ctrl+N=new window)");
+const TCHAR         WindowTitle[] = TEXT("Screen Filter v1.0.7 - Click two points to select area (0=cycle saved, 1-9=load saved, Ctrl+N=new window)");
 const UINT          timerInterval = 16; // close to the refresh rate @60hz
 HWND                hwndMag;
 HWND                hwndHost;
@@ -603,7 +603,7 @@ void LoadShortcutConfig()
 
     configFile.close();
 
-    // Settings files created by older versions do not contain the v1.0.6a options yet
+    // Settings files created by older versions do not contain the v1.0.7 options yet
     if (configMap.find("CycleTintKey") == configMap.end())
         AppendNewConfigSettings();
 }
@@ -649,7 +649,7 @@ static void WriteWarmTintLines(std::ofstream& configFile)
 //
 // FUNCTION: AppendNewConfigSettings()
 //
-// PURPOSE: Adds the options introduced in v1.0.6a to an existing shortcuts.txt.
+// PURPOSE: Adds the options introduced in v1.0.7 to an existing shortcuts.txt.
 //
 void AppendNewConfigSettings()
 {
@@ -657,7 +657,7 @@ void AppendNewConfigSettings()
     if (!configFile.is_open())
         return;
 
-    configFile << "\n# --- Added by v1.0.6a ---\n";
+    configFile << "\n# --- Added by v1.0.7 ---\n";
     configFile << "# Cycle colour tint: off -> warm 1 -> warm 2 -> warm 3 -> sepia -> off\n";
     configFile << "CycleTintKey=T\n";
     configFile << "# Brightness step in percent for the brightness key (5-30, default: 10)\n";
