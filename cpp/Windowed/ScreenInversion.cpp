@@ -63,6 +63,12 @@ enum SelectionState {
     SELECTION_COMPLETE
 };
 
+// Default warm tint levels (R,G,B multipliers). Single source of truth used by
+// ShortcutConfig, SaveDefaultShortcutConfig and AppendNewConfigSettings.
+static const float kDefaultWarmTint[3][3] = { { 1.00f, 0.95f, 0.85f },
+                                              { 1.00f, 0.90f, 0.72f },
+                                              { 1.00f, 0.84f, 0.58f } };
+
 // Configurable shortcuts structure
 struct ShortcutConfig {
     UINT toggleInvertKey = 'I';
@@ -72,9 +78,9 @@ struct ShortcutConfig {
     int brightnessStep = 10;             // Brightness step in percent for the W key
     int minBrightness = 40;              // Lowest brightness before wrapping back to 100%
     // Warm tint levels as R,G,B channel multipliers (1-3). Lower blue = warmer white point.
-    float warmTint[3][3] = { { 1.00f, 0.95f, 0.85f },
-                             { 1.00f, 0.90f, 0.72f },
-                             { 1.00f, 0.84f, 0.58f } };
+    float warmTint[3][3];
+
+    ShortcutConfig() { memcpy(warmTint, kDefaultWarmTint, sizeof(warmTint)); }
     UINT escapeKey = VK_ESCAPE;
     UINT globalHotkeyModifiers = MOD_CONTROL | MOD_SHIFT;
     UINT globalHotkeyKey = 'P';
@@ -627,6 +633,19 @@ bool ParseFloatTriplet(const std::string& text, float out[3])
     return true;
 }
 
+// Writes the WarmTint1-3 config lines from kDefaultWarmTint.
+static void WriteWarmTintLines(std::ofstream& configFile)
+{
+    configFile << "# Warm tint levels as R,G,B multipliers (0.0-1.0). Lower blue = warmer\n";
+    for (int i = 0; i < 3; i++)
+    {
+        char line[64];
+        sprintf_s(line, "WarmTint%d=%.2f,%.2f,%.2f\n", i + 1,
+            kDefaultWarmTint[i][0], kDefaultWarmTint[i][1], kDefaultWarmTint[i][2]);
+        configFile << line;
+    }
+}
+
 //
 // FUNCTION: AppendNewConfigSettings()
 //
@@ -645,10 +664,7 @@ void AppendNewConfigSettings()
     configFile << "BrightnessStep=10\n";
     configFile << "# Lowest brightness before wrapping back to 100% (10-90, default: 40)\n";
     configFile << "MinBrightness=40\n";
-    configFile << "# Warm tint levels as R,G,B multipliers (0.0-1.0). Lower blue = warmer\n";
-    configFile << "WarmTint1=1.00,0.95,0.85\n";
-    configFile << "WarmTint2=1.00,0.90,0.72\n";
-    configFile << "WarmTint3=1.00,0.84,0.58\n";
+    WriteWarmTintLines(configFile);
     configFile.close();
 }
 
@@ -685,10 +701,8 @@ void SaveDefaultShortcutConfig()
     configFile << "# Lowest brightness before wrapping back to 100% (10-90, default: 40)\n";
     configFile << "MinBrightness=40\n\n";
 
-    configFile << "# Warm tint levels as R,G,B multipliers (0.0-1.0). Lower blue = warmer\n";
-    configFile << "WarmTint1=1.00,0.95,0.85\n";
-    configFile << "WarmTint2=1.00,0.90,0.72\n";
-    configFile << "WarmTint3=1.00,0.84,0.58\n\n";
+    WriteWarmTintLines(configFile);
+    configFile << "\n";
 
     configFile << "# Global hotkey to toggle pin/click-through mode\n";
     configFile << "GlobalHotkeyKey=P\n";
